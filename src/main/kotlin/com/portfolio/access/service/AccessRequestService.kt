@@ -62,6 +62,11 @@ class AccessRequestService(
         }
         return try {
             val created = tx.execute {
+                requests.findFirstByRequesterIdAndTargetSystemAndPermissionLevelAndStatusIn(
+                    requesterId, body.targetSystem, body.permissionLevel, IN_PROGRESS,
+                )?.let {
+                    throw ConflictException("같은 권한으로 진행 중인 신청이 있습니다(requestId=${it.id}). 그 신청을 이어서 진행해 주세요.")
+                }
                 val request = requests.saveAndFlush(
                     AccessRequest(
                         requesterId = requesterId,
@@ -201,6 +206,11 @@ class AccessRequestService(
 
     companion object {
         private val ALLOWED_CONTENT_TYPES = setOf("application/pdf", "image/jpeg", "image/png")
+        /** 아직 결론이 나지 않은 상태. 같은 권한을 이 상태로 둘 이상 갖지 못한다. */
+        private val IN_PROGRESS = listOf(
+            RequestStatus.DRAFT, RequestStatus.SUBMITTED, RequestStatus.CHECKING,
+            RequestStatus.PENDING_REVIEW, RequestStatus.RESUBMISSION_REQUIRED,
+        )
         private const val MAX_IMAGE_PIXELS = 40_000_000L
         const val ERROR_NOTICE = "자동 검사 일부를 완료하지 못해 보안 담당자가 직접 확인합니다."
     }
