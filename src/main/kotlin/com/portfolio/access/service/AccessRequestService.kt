@@ -6,7 +6,6 @@ import com.portfolio.access.domain.AccessRequest
 import com.portfolio.access.domain.AccessRequestRepository
 import com.portfolio.access.domain.Attachment
 import com.portfolio.access.domain.AttachmentRepository
-import com.portfolio.access.domain.CheckRecord
 import com.portfolio.access.domain.CheckRecordRepository
 import com.portfolio.access.domain.CheckResult
 import com.portfolio.access.domain.RequestStatus
@@ -17,6 +16,7 @@ import com.portfolio.access.support.Hashing
 import com.portfolio.access.support.IdempotencyConflictException
 import com.portfolio.access.support.NotFoundException
 import com.portfolio.access.support.PayloadTooLargeException
+import com.portfolio.access.support.afterRollback
 import com.portfolio.access.web.CreateAccessRequest
 import com.portfolio.access.web.ReviseAccessRequest
 import org.springframework.context.ApplicationEventPublisher
@@ -113,13 +113,16 @@ class AccessRequestService(
         }
 
         attachments.findByRequestIdAndActiveTrue(requestId).forEach { it.active = false }
+        val storageKey = storage.store(bytes)
+        // 파일은 DB 트랜잭션 밖에 있으므로, DB 저장이 롤백되면 방금 쓴 파일을 지워 고아 파일이 남지 않게 한다.
+        afterRollback { storage.delete(storageKey) }
         val attachment = attachments.save(
             Attachment(
                 requestId = requestId,
                 contentType = contentType,
                 sizeBytes = bytes.size.toLong(),
                 sha256 = Hashing.sha256Hex(bytes),
-                storageKey = storage.store(bytes),
+                storageKey = storageKey,
             ),
         )
         request.touch()
@@ -163,7 +166,9 @@ class AccessRequestService(
         return checkRecords.findByRequestIdAndRunNoOrderByCreatedAtAsc(request.id, request.checkRunNo)
             .filter { it.result != CheckResult.PASS }
             .sortedBy { if (it.result == CheckResult.FAIL) 0 else 1 } // 고쳐야 하는 것부터
-            .map(CheckRecord::detail)
+            // 검사 오류의 내부 내용(예외 이름 등)은 신청자에게 보이지 않는다. 담당자 화면에는 원문이 남는다.
+            .map { if (it.result == CheckResult.ERROR) ERROR_NOTICE else it.detail }
+            .distinct()
     }
 
     /** 다른 사람의 신청은 존재 여부도 알려주지 않도록 403 대신 404 를 돌려준다. */
@@ -178,5 +183,6 @@ class AccessRequestService(
 
     companion object {
         private val ALLOWED_CONTENT_TYPES = setOf("application/pdf", "image/jpeg", "image/png")
+        const val ERROR_NOTICE = "자동 검사 일부를 완료하지 못해 보안 담당자가 직접 확인합니다."
     }
 }
