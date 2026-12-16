@@ -84,8 +84,13 @@ class AccessRequestService(
             }!!
             CreateResult(created, created = true)
         } catch (e: DataIntegrityViolationException) {
-            val existing = requests.findByRequesterIdAndIdempotencyKey(requesterId, idempotencyKey) ?: throw e
-            replay(existing, requestHash)
+            // 두 제약 중 하나에 걸렸다: 같은 멱등키(재시도)면 처음 만든 신청을 돌려주고,
+            // 아니면 다른 키로 거의 동시에 온 같은 권한 신청이라 진행 중인 신청을 알려준다.
+            requests.findByRequesterIdAndIdempotencyKey(requesterId, idempotencyKey)?.let { return replay(it, requestHash) }
+            val inProgress = requests.findFirstByRequesterIdAndTargetSystemAndPermissionLevelAndStatusIn(
+                requesterId, body.targetSystem, body.permissionLevel, IN_PROGRESS,
+            ) ?: throw e
+            throw ConflictException("같은 권한으로 진행 중인 신청이 있습니다(requestId=${inProgress.id}). 그 신청을 이어서 진행해 주세요.")
         }
     }
 

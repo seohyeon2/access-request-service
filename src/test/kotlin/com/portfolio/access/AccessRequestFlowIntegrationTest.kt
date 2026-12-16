@@ -29,6 +29,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
@@ -197,6 +198,17 @@ class AccessRequestFlowIntegrationTest {
         submit(emp, first)
         assertEquals(RequestStatus.APPROVED, awaitChecked(first))
         create(emp, body("LOG_VIEWER", "READ", 14)) // 승인으로 끝났으므로 새 신청(연장 등)은 받는다
+    }
+
+    @Test
+    fun `중복 신청 - 서비스 검사를 지나쳐도 진행 중인 같은 권한은 DB 제약이 막는다`() {
+        val sql = "INSERT INTO access_request (id, requester_id, idempotency_key, request_hash, target_system, permission_level, reason, " +
+            "requested_days, status, check_run_no, created_at, updated_at, version) VALUES (?, 'race-user', ?, 'h', 'LOG_VIEWER', 'READ', 'r', 7, 'DRAFT', 0, NOW(), NOW(), 0)"
+        jdbc.update(sql, UUID.randomUUID().toString(), "k1")
+        assertFailsWith<org.springframework.dao.DataIntegrityViolationException> { jdbc.update(sql, UUID.randomUUID().toString(), "k2") }
+        // 끝난 신청은 여러 개여도 된다
+        jdbc.update("UPDATE access_request SET status = 'REJECTED' WHERE requester_id = 'race-user'")
+        jdbc.update(sql, UUID.randomUUID().toString(), "k3")
     }
 
     @Test

@@ -37,8 +37,8 @@ class MySqlMigrationTest {
 
     @Autowired lateinit var requests: AccessRequestRepository
 
-    private fun newRequest(key: String) = AccessRequest(
-        requesterId = "mysql-test",
+    private fun newRequest(key: String, requester: String = "mysql-${UUID.randomUUID()}") = AccessRequest(
+        requesterId = requester,
         idempotencyKey = key,
         requestHash = "0".repeat(64),
         targetSystem = TargetSystem.LOG_VIEWER,
@@ -53,7 +53,15 @@ class MySqlMigrationTest {
         assertEquals(7, requests.findByIdOrNull(saved.id)!!.requestedDays)
 
         val key = UUID.randomUUID().toString()
-        requests.saveAndFlush(newRequest(key))
-        assertFailsWith<DataIntegrityViolationException> { requests.saveAndFlush(newRequest(key)) }
+        requests.saveAndFlush(newRequest(key, requester = "mysql-idem"))
+        assertFailsWith<DataIntegrityViolationException> { requests.saveAndFlush(newRequest(key, requester = "mysql-idem")) }
+    }
+
+    @Test
+    fun `같은 권한의 진행 중 신청은 다른 멱등키여도 DB 가 하나만 허용한다`() {
+        requests.saveAndFlush(newRequest(UUID.randomUUID().toString(), requester = "mysql-dup"))
+        assertFailsWith<DataIntegrityViolationException> {
+            requests.saveAndFlush(newRequest(UUID.randomUUID().toString(), requester = "mysql-dup"))
+        }
     }
 }
