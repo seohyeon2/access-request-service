@@ -6,12 +6,14 @@ import com.portfolio.access.domain.AccessRequestRepository
 import com.portfolio.access.domain.RequestStatus
 import com.portfolio.access.job.AccessExpiryJob
 import com.portfolio.access.job.AttachmentRetentionJob
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic
 import org.springframework.test.context.ActiveProfiles
@@ -41,8 +43,14 @@ class AccessRequestFlowIntegrationTest {
     @Autowired lateinit var requests: AccessRequestRepository
     @Autowired lateinit var expiryJob: AccessExpiryJob
     @Autowired lateinit var retentionJob: AttachmentRetentionJob
+    @Autowired lateinit var jdbc: JdbcTemplate
 
-    // 테스트끼리 보유 권한이 섞이지 않도록 시나리오마다 다른 신청자를 쓴다(데모 계정은 둘뿐이라 시스템도 나눔).
+    /** 테스트끼리 데이터(보유 권한 등)가 섞여 실행 순서에 따라 결과가 바뀌지 않도록 매번 비운다. */
+    @BeforeEach
+    fun cleanDatabase() {
+        listOf("audit_log", "check_record", "attachment", "access_request").forEach { jdbc.update("DELETE FROM $it") }
+    }
+
     private val emp = httpBasic("emp1001", "emp-pass")
     private val other = httpBasic("emp1002", "emp-pass")
     private val security = httpBasic("sec-reviewer1", "sec-pass")
@@ -202,6 +210,7 @@ class AccessRequestFlowIntegrationTest {
         assertEquals("UP", res["status"].asText())
         assertTrue(res["components"] == null)
         mvc.perform(get("/actuator/metrics")).andExpect(status().isUnauthorized)
+        mvc.perform(get("/actuator/metrics").with(emp)).andExpect(status().isForbidden)
     }
 
     // ---------------- 입력 검증 ----------------
@@ -231,6 +240,19 @@ class AccessRequestFlowIntegrationTest {
         createRaw(emp, body("LOG_VIEWER", "READ", 400), UUID.randomUUID().toString()).andExpect(status().isBadRequest)
         mvc.perform(post("/api/v1/access-requests").with(emp).contentType(MediaType.APPLICATION_JSON).content(body("LOG_VIEWER", "READ", 7)))
             .andExpect(status().isBadRequest) // Idempotency-Key 누락
+    }
+
+    @Test
+    fun `압축 폭탄 - 파일은 작아도 해상도가 지나치게 큰 이미지는 풀지 않고 400`() {
+        val id = create(emp, body("CUSTOMER_DB", "WRITE", 10))
+        val png = MockMultipartFile("file", "bomb.png", "image/png", pngHeader(width = 20_000, height = 20_000))
+        val res = json(mvc.perform(multipart("/api/v1/access-requests/$id/attachments").file(png).with(emp)).andExpect(status().isBadRequest))
+        assertTrue(res["detail"].asText().contains("해상도가 너무 큽니다"), res.toString())
+    }
+
+    @Test
+    fun `등록되지 않은 경로는 인증된 사용자여도 막는다`() {
+        mvc.perform(get("/api/v1/unknown").with(emp)).andExpect(status().isForbidden)
     }
 
     @Test
@@ -286,6 +308,21 @@ class AccessRequestFlowIntegrationTest {
         "file", "evidence.pdf", "application/pdf",
         "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n".toByteArray(),
     )
+
+    /** 헤더(IHDR)만 있는 PNG: 가로세로만 크게 적고 픽셀 데이터는 거의 없다(압축 폭탄 흉내). */
+    private fun pngHeader(width: Int, height: Int): ByteArray {
+        val ihdr = java.nio.ByteBuffer.allocate(13).putInt(width).putInt(height)
+            .put(8).put(2).put(0).put(0).put(0).array()
+        val chunkType = "IHDR".toByteArray()
+        val crc = java.util.zip.CRC32().apply { update(chunkType); update(ihdr) }.value.toInt()
+        return java.io.ByteArrayOutputStream().apply {
+            write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+            write(java.nio.ByteBuffer.allocate(4).putInt(13).array())
+            write(chunkType)
+            write(ihdr)
+            write(java.nio.ByteBuffer.allocate(4).putInt(crc).array())
+        }.toByteArray()
+    }
 
     /** 검사는 비동기라서 SUBMITTED/CHECKING 을 벗어날 때까지 기다린다. */
     private fun awaitChecked(id: String): RequestStatus {
