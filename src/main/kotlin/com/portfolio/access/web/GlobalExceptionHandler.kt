@@ -1,0 +1,51 @@
+package com.portfolio.access.web
+
+import com.portfolio.access.support.BadRequestException
+import com.portfolio.access.support.ConflictException
+import com.portfolio.access.support.GoneException
+import com.portfolio.access.support.IdempotencyConflictException
+import com.portfolio.access.support.InvalidStateTransitionException
+import com.portfolio.access.support.AccessException
+import com.portfolio.access.support.NotFoundException
+import com.portfolio.access.support.PayloadTooLargeException
+import org.slf4j.LoggerFactory
+import org.springframework.http.HttpStatus
+import org.springframework.http.ProblemDetail
+import org.springframework.orm.ObjectOptimisticLockingFailureException
+import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler
+
+/**
+ * 에러 응답은 RFC 9457 ProblemDetail 형식으로 통일한다.
+ * 검증 실패·헤더 누락·파일 크기 초과 같은 Spring MVC 기본 예외는 부모 클래스가 처리한다.
+ */
+@RestControllerAdvice
+class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @ExceptionHandler(AccessException::class)
+    fun handleDomain(e: AccessException): ProblemDetail {
+        val status = when (e) {
+            is NotFoundException -> HttpStatus.NOT_FOUND
+            is BadRequestException -> HttpStatus.BAD_REQUEST
+            is IdempotencyConflictException -> HttpStatus.UNPROCESSABLE_ENTITY
+            is InvalidStateTransitionException, is ConflictException -> HttpStatus.CONFLICT
+            is GoneException -> HttpStatus.GONE
+            is PayloadTooLargeException -> HttpStatus.PAYLOAD_TOO_LARGE
+            else -> HttpStatus.BAD_REQUEST
+        }
+        return ProblemDetail.forStatusAndDetail(status, e.message ?: status.reasonPhrase)
+    }
+
+    @ExceptionHandler(ObjectOptimisticLockingFailureException::class)
+    fun handleOptimisticLock(e: ObjectOptimisticLockingFailureException): ProblemDetail =
+        ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "다른 요청이 먼저 처리되었습니다. 다시 조회 후 시도하세요.")
+
+    /** 내부 오류 내용(스택, SQL)은 응답에 싣지 않고 로그로만 남긴다. */
+    @ExceptionHandler(Exception::class)
+    fun handleUnexpected(e: Exception): ProblemDetail {
+        log.error("처리하지 못한 예외", e)
+        return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다.")
+    }
+}
