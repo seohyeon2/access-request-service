@@ -2,7 +2,9 @@ package com.portfolio.access.domain
 
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
+import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
 import java.time.Instant
 
@@ -12,6 +14,21 @@ interface AccessRequestRepository : JpaRepository<AccessRequest, String> {
     fun findByRequesterIdOrderByCreatedAtDesc(requesterId: String): List<AccessRequest>
 
     fun findByRequesterIdAndStatus(requesterId: String, status: RequestStatus): List<AccessRequest>
+
+    /**
+     * 한 신청자의 신청 행을 모두 잠근다(SELECT ... FOR UPDATE).
+     * 같은 신청자에 대한 승인 결정을 한 줄로 세워, 동시에 승인해도 직무 분리 재확인이 서로의 결과를 보게 한다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from AccessRequest r where r.requesterId = :requesterId")
+    fun lockAllOfRequester(requesterId: String): List<AccessRequest>
+
+    fun findFirstByRequesterIdAndTargetSystemAndPermissionLevelAndStatusIn(
+        requesterId: String,
+        targetSystem: TargetSystem,
+        permissionLevel: PermissionLevel,
+        statuses: Collection<RequestStatus>,
+    ): AccessRequest?
 
     fun findByStatus(status: RequestStatus, pageable: Pageable): Page<AccessRequest>
 

@@ -21,6 +21,7 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.event.TransactionPhase
 import org.springframework.transaction.event.TransactionalEventListener
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
 import java.time.Instant
 
 /**
@@ -36,6 +37,7 @@ class CheckRunner(
     private val attachments: AttachmentRepository,
     private val checkRecords: CheckRecordRepository,
     private val audit: AuditService,
+    private val clock: Clock,
     checks: List<PolicyCheck>,
     transactionManager: PlatformTransactionManager,
 ) {
@@ -81,7 +83,7 @@ class CheckRunner(
     private fun runChecks(request: AccessRequest): Map<CheckType, CheckOutcome> {
         val outcomes = linkedMapOf<CheckType, CheckOutcome>()
         val context = try {
-            val now = Instant.now()
+            val now = Instant.now(clock)
             val activeGrants = requests.findByRequesterIdAndStatus(request.requesterId, RequestStatus.APPROVED)
                 .filter { it.id != request.id && (it.expiresAt == null || it.expiresAt!!.isAfter(now)) }
             CheckContext(request, attachments.findFirstByRequestIdAndActiveTrue(request.id), activeGrants)

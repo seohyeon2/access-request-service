@@ -24,6 +24,7 @@ import org.springframework.data.domain.Sort
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.Instant
 
 class FileContent(val bytes: ByteArray, val contentType: String)
@@ -37,6 +38,7 @@ class ReviewService(
     private val auditLogs: AuditLogRepository,
     private val storage: DocumentStorage,
     private val audit: AuditService,
+    private val clock: Clock,
 ) {
 
     /** 오래 기다린 신청부터 보여준다(제출 시각 오름차순). */
@@ -82,7 +84,11 @@ class ReviewService(
         if (body.decision != Decision.APPROVE && body.reason.isNullOrBlank()) {
             throw BadRequestException("반려나 재제출 요청에는 사유가 필요합니다.")
         }
-        if (body.decision == Decision.APPROVE) recheckSegregationOfDuties(request)
+        if (body.decision == Decision.APPROVE) {
+            // 같은 신청자에 대한 승인은 한 번에 하나씩: 먼저 잠근 쪽이 커밋할 때까지 다른 승인은 기다렸다가 최신 상태로 다시 확인한다.
+            requests.lockAllOfRequester(request.requesterId)
+            recheckSegregationOfDuties(request)
+        }
         val from = request.status
         request.decide(body.decision.target, reviewer, body.reason?.trim())
         audit.record(requestId, reviewer, "DECISION_${body.decision}", from, request.status, body.reason)
@@ -94,7 +100,7 @@ class ReviewService(
      * 송금 실행, 송금 승인 신청이 둘 다 검토 대기 중일 때는 제출 시점 검사가 둘 다 통과하므로, 하나를 승인한 뒤 다른 하나를 승인하면 충돌이 생긴다.
      */
     private fun recheckSegregationOfDuties(request: AccessRequest) {
-        val now = Instant.now()
+        val now = Instant.now(clock)
         val activeGrants = requests.findByRequesterIdAndStatus(request.requesterId, RequestStatus.APPROVED)
             .filter { it.id != request.id && (it.expiresAt == null || it.expiresAt!!.isAfter(now)) }
         val outcome = SegregationOfDutiesCheck().run(CheckContext(request, null, activeGrants))
