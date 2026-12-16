@@ -1,0 +1,52 @@
+spring:
+  application:
+    name: access-request-service
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/access_review?serverTimezone=UTC&characterEncoding=UTF-8}
+    username: ${DB_USERNAME:app}
+    password: ${DB_PASSWORD:app}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none   # 스키마는 Flyway 마이그레이션(db/migration)으로만 관리
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+  servlet:
+    multipart:
+      # 서버 전체 한도. 앱 한도(access.upload.max-bytes)보다 크게 두어, 보통은 앱이 이유를 담은 413 을 먼저 돌려준다.
+      max-file-size: 10MB
+      max-request-size: 11MB
+  task:
+    execution:
+      pool:
+        core-size: 4
+        max-size: 8
+        queue-capacity: 200
+      thread-name-prefix: access-check-
+
+access:
+  storage:
+    dir: ${ACCESS_STORAGE_DIR:./data/attachments}
+    # 데모용 키. 운영에서는 반드시 환경변수/시크릿 매니저로 주입한다.
+    encryption-key: ${ACCESS_ENCRYPTION_KEY:iecd5Dq31W45JtZ/GvcIeXGb5S8NvIxerVdiFmHkJZ0=}
+  upload:
+    max-bytes: 5242880   # 5MB
+  retention:
+    days: 30
+    cron: "0 0 3 * * *"
+  expiry:
+    cron: "0 */10 * * * *"   # 10분마다 만료된 권한 회수
+  recovery:
+    stuck-after: 5m
+    fixed-delay-ms: 60000
+  security:
+    # 데모 계정. 운영에서는 사내 SSO 로 교체
+    users:
+      - { username: emp1001, password: emp-pass, role: EMPLOYEE }
+      - { username: emp1002, password: emp-pass, role: EMPLOYEE }
+      - { username: sec-reviewer1, password: sec-pass, role: SECURITY }
+      - { username: sec-reviewer2, password: sec-pass, role: SECURITY }

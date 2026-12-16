@@ -1,0 +1,10 @@
+.gradle/
+build/
+data/
+.idea/
+*.iml
+out/
+.DS_Store
+.env
+.env.*
+.claude/settings.local.json
