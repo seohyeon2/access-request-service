@@ -1,0 +1,242 @@
+package com.portfolio.access
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.portfolio.access.domain.AccessRequestRepository
+import com.portfolio.access.domain.RequestStatus
+import com.portfolio.access.job.AccessExpiryJob
+import com.portfolio.access.job.AttachmentRetentionJob
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.data.repository.findByIdOrNull
+import org.springframework.http.MediaType
+import org.springframework.mock.web.MockMultipartFile
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic
+import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.ResultActions
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlin.test.fail
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class AccessRequestFlowIntegrationTest {
+
+    @Autowired lateinit var mvc: MockMvc
+    @Autowired lateinit var mapper: ObjectMapper
+    @Autowired lateinit var requests: AccessRequestRepository
+    @Autowired lateinit var expiryJob: AccessExpiryJob
+    @Autowired lateinit var retentionJob: AttachmentRetentionJob
+
+    // 테스트끼리 보유 권한이 섞이지 않도록 시나리오마다 다른 신청자를 쓴다(데모 계정은 둘뿐이라 시스템도 나눔).
+    private val emp = httpBasic("emp1001", "emp-pass")
+    private val other = httpBasic("emp1002", "emp-pass")
+    private val security = httpBasic("sec-reviewer1", "sec-pass")
+    private val security2 = httpBasic("sec-reviewer2", "sec-pass")
+
+    // ---------------- 시나리오 ----------------
+
+    @Test
+    fun `저위험 신청은 모든 정책을 통과해 자동 승인되고 만료일이 정해진다`() {
+        val id = create(emp, body("LOG_VIEWER", "READ", 30))
+        submit(emp, id)
+
+        assertEquals(RequestStatus.APPROVED, awaitChecked(id))
+        val view = json(mvc.perform(get("/api/v1/access-requests/$id").with(emp)).andExpect(status().isOk))
+        assertEquals(0, view["holdReasons"].size())
+        assertTrue(!view["expiresAt"].isNull)
+    }
+
+    @Test
+    fun `멱등키 - 같은 요청은 같은 신청을 200 으로, 내용이 다르면 422`() {
+        val key = UUID.randomUUID().toString()
+        val first = json(createRaw(emp, body("LOG_VIEWER", "READ", 7), key).andExpect(status().isCreated))
+        val second = json(createRaw(emp, body("LOG_VIEWER", "READ", 7), key).andExpect(status().isOk))
+        assertEquals(first["requestId"].asText(), second["requestId"].asText())
+
+        createRaw(emp, body("LOG_VIEWER", "READ", 8), key).andExpect(status().isUnprocessableEntity)
+    }
+
+    @Test
+    fun `보류 사유 - 신청자가 바로 고칠 수 있는 이유를 돌려받고, 고쳐서 다시 내면 승인까지 간다`() {
+        // 관리자 권한 90일 + 증빙 없음 → 기간 초과, 증빙 누락 두 가지로 바로 돌려보낸다
+        val id = create(emp, body("DEPLOY_PIPELINE", "ADMIN", 90))
+        submit(emp, id)
+        assertEquals(RequestStatus.RESUBMISSION_REQUIRED, awaitChecked(id))
+
+        val held = json(mvc.perform(get("/api/v1/access-requests/$id").with(emp)).andExpect(status().isOk))
+        val reasons = held["holdReasons"].map { it.asText() }
+        assertTrue(reasons.first().startsWith("관리자 권한은 최대 30일까지 신청할 수 있습니다"), reasons.toString())
+        assertTrue(reasons.any { it.contains("증빙 파일이 필요합니다") }, reasons.toString())
+
+        // 신청자가 기간을 줄이고 증빙을 붙여 다시 제출 → 고위험이라 보안 담당자 검토로
+        mvc.perform(
+            patch("/api/v1/access-requests/$id").with(emp)
+                .contentType(MediaType.APPLICATION_JSON).content("""{"requestedDays":14}"""),
+        ).andExpect(status().isOk)
+        upload(emp, id, pdf())
+        submit(emp, id)
+        assertEquals(RequestStatus.PENDING_REVIEW, awaitChecked(id))
+
+        val detail = reviewDetail(id)
+        assertEquals("HIGH", detail["riskLevel"].asText())
+        decide(security, id, "APPROVE", null, detail["version"].asLong()).andExpect(status().isOk)
+
+        val approved = requests.findByIdOrNull(id)!!
+        assertEquals(RequestStatus.APPROVED, approved.status)
+        val days = Duration.between(approved.decidedAt, approved.expiresAt).toDays()
+        assertEquals(14, days)
+    }
+
+    @Test
+    fun `직무 분리 - 송금 실행 권한이 있으면 송금 승인 권한은 이유와 함께 돌려보낸다`() {
+        val exec = create(other, body("TRANSFER_EXECUTE", "WRITE", 30))
+        upload(other, exec, pdf())
+        submit(other, exec)
+        assertEquals(RequestStatus.PENDING_REVIEW, awaitChecked(exec))
+        decide(security, exec, "APPROVE", null, reviewDetail(exec)["version"].asLong()).andExpect(status().isOk)
+
+        val approve = create(other, body("TRANSFER_APPROVE", "WRITE", 30))
+        upload(other, approve, pdf())
+        submit(other, approve)
+        assertEquals(RequestStatus.RESUBMISSION_REQUIRED, awaitChecked(approve))
+        val reasons = json(mvc.perform(get("/api/v1/access-requests/$approve").with(other)))["holdReasons"].map { it.asText() }
+        assertTrue(reasons.first().contains("함께 가질 수 없습니다"), reasons.toString())
+    }
+
+    @Test
+    fun `동시 결정 - 두 담당자가 같은 버전으로 결정하면 늦은 쪽은 409`() {
+        val id = create(emp, body("CUSTOMER_DB", "READ", 30))
+        upload(emp, id, pdf())
+        submit(emp, id)
+        assertEquals(RequestStatus.PENDING_REVIEW, awaitChecked(id))
+
+        val version = reviewDetail(id)["version"].asLong()
+        decide(security, id, "APPROVE", null, version).andExpect(status().isOk)
+        decide(security2, id, "REJECT", "중복 처리", version).andExpect(status().isConflict)
+        assertEquals(RequestStatus.APPROVED, requests.findByIdOrNull(id)!!.status)
+
+        // 보존기간이 지나면 증빙 원본은 지워지고 410 을 돌려준다(메타데이터와 감사 로그는 남음)
+        mvc.perform(get("/api/v1/review/access-requests/$id/attachment").with(security))
+            .andExpect(status().isOk)
+            .andExpect(header().string("Cache-Control", "no-store"))
+        assertTrue(retentionJob.purgeDecidedBefore(Instant.now().plusSeconds(60)) >= 1)
+        mvc.perform(get("/api/v1/review/access-requests/$id/attachment").with(security)).andExpect(status().isGone)
+        val actions = reviewDetail(id)["auditLogs"].map { it["action"].asText() }
+        assertTrue(actions.containsAll(listOf("ATTACHMENT_VIEWED", "DECISION_APPROVE", "ATTACHMENT_PURGED")), actions.toString())
+    }
+
+    @Test
+    fun `만료 - 사용 기간이 끝난 권한은 배치가 EXPIRED 로 회수한다`() {
+        val id = create(other, body("DEPLOY_PIPELINE", "READ", 7))
+        submit(other, id)
+        assertEquals(RequestStatus.APPROVED, awaitChecked(id))
+
+        assertTrue(expiryJob.expireBefore(Instant.now().plus(Duration.ofDays(8))) >= 1)
+        assertEquals(RequestStatus.EXPIRED, requests.findByIdOrNull(id)!!.status)
+    }
+
+    // ---------------- 입력 검증 ----------------
+
+    @Test
+    fun `업로드 크기 - 5MB 를 넘으면 권한 오류가 아니라 이유를 담은 413`() {
+        val id = create(emp, body("CUSTOMER_DB", "WRITE", 10))
+        val big = MockMultipartFile("file", "big.pdf", "application/pdf", ByteArray(5 * 1024 * 1024 + 1))
+        val res = json(
+            mvc.perform(multipart("/api/v1/access-requests/$id/attachments").file(big).with(emp))
+                .andExpect(status().isPayloadTooLarge),
+        )
+        assertTrue(res["detail"].asText().contains("5MB 이하로 줄여서"), res.toString())
+    }
+
+    @Test
+    fun `파일 형식 - 허용하지 않는 형식이나 내용이 위조된 PDF 는 400`() {
+        val id = create(emp, body("CUSTOMER_DB", "WRITE", 10))
+        val txt = MockMultipartFile("file", "a.txt", "text/plain", "hello".toByteArray())
+        mvc.perform(multipart("/api/v1/access-requests/$id/attachments").file(txt).with(emp)).andExpect(status().isBadRequest)
+        val fake = MockMultipartFile("file", "a.pdf", "application/pdf", "not a pdf".toByteArray())
+        mvc.perform(multipart("/api/v1/access-requests/$id/attachments").file(fake).with(emp)).andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `정책 최대치를 넘는 기간도 접수는 하되, 365일 초과 같은 잘못된 값은 400`() {
+        createRaw(emp, body("LOG_VIEWER", "READ", 400), UUID.randomUUID().toString()).andExpect(status().isBadRequest)
+        mvc.perform(post("/api/v1/access-requests").with(emp).contentType(MediaType.APPLICATION_JSON).content(body("LOG_VIEWER", "READ", 7)))
+            .andExpect(status().isBadRequest) // Idempotency-Key 누락
+    }
+
+    // ---------------- 인증과 권한 ----------------
+
+    @Test
+    fun `인증 없으면 401, 임직원이 검토 API 를 부르면 403, 남의 신청은 404`() {
+        mvc.perform(get("/api/v1/access-requests")).andExpect(status().isUnauthorized)
+        mvc.perform(get("/api/v1/review/access-requests").with(emp)).andExpect(status().isForbidden)
+        mvc.perform(get("/api/v1/access-requests").with(security)).andExpect(status().isForbidden)
+
+        val id = create(emp, body("LOG_VIEWER", "READ", 3))
+        mvc.perform(get("/api/v1/access-requests/$id").with(other)).andExpect(status().isNotFound)
+    }
+
+    // ---------------- 도우미 ----------------
+
+    private fun body(system: String, level: String, days: Int) =
+        """{"targetSystem":"$system","permissionLevel":"$level","reason":"업무 처리를 위해 필요합니다.","requestedDays":$days}"""
+
+    private fun createRaw(user: org.springframework.test.web.servlet.request.RequestPostProcessor, body: String, key: String) = mvc.perform(
+        post("/api/v1/access-requests").with(user).header("Idempotency-Key", key)
+            .contentType(MediaType.APPLICATION_JSON).content(body),
+    )
+
+    private fun create(user: org.springframework.test.web.servlet.request.RequestPostProcessor, body: String): String =
+        json(createRaw(user, body, UUID.randomUUID().toString()).andExpect(status().isCreated))["requestId"].asText()
+
+    private fun upload(user: org.springframework.test.web.servlet.request.RequestPostProcessor, id: String, file: MockMultipartFile) {
+        mvc.perform(multipart("/api/v1/access-requests/$id/attachments").file(file).with(user)).andExpect(status().isCreated)
+    }
+
+    private fun submit(user: org.springframework.test.web.servlet.request.RequestPostProcessor, id: String) {
+        mvc.perform(post("/api/v1/access-requests/$id/submit").with(user)).andExpect(status().isAccepted)
+    }
+
+    private fun decide(user: org.springframework.test.web.servlet.request.RequestPostProcessor, id: String, decision: String, reason: String?, version: Long) =
+        mvc.perform(
+            post("/api/v1/review/access-requests/$id/decision").with(user)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(mapOf("decision" to decision, "reason" to reason, "expectedVersion" to version))),
+        )
+
+    private fun reviewDetail(id: String): JsonNode =
+        json(mvc.perform(get("/api/v1/review/access-requests/$id").with(security)).andExpect(status().isOk))
+
+    private fun pdf() = MockMultipartFile(
+        "file", "evidence.pdf", "application/pdf",
+        "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n".toByteArray(),
+    )
+
+    /** 검사는 비동기라서 SUBMITTED/CHECKING 을 벗어날 때까지 기다린다. */
+    private fun awaitChecked(id: String): RequestStatus {
+        repeat(100) {
+            val s = requests.findByIdOrNull(id)!!.status
+            if (s != RequestStatus.SUBMITTED && s != RequestStatus.CHECKING) return s
+            Thread.sleep(100)
+        }
+        fail("10초 안에 검사가 끝나지 않음")
+    }
+
+    private fun json(result: ResultActions): JsonNode =
+        mapper.readTree(result.andReturn().response.getContentAsString(Charsets.UTF_8)).also { assertNotNull(it) }
+}

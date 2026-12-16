@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:access;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+access:
+  storage:
+    dir: build/test-attachments
+  recovery:
+    fixed-delay-ms: 3600000
+  expiry:
+    cron: "-"
+  retention:
+    cron: "-"
