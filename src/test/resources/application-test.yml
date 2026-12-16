@@ -6,6 +6,13 @@ spring:
 access:
   storage:
     dir: build/test-attachments
+    encryption-key: iecd5Dq31W45JtZ/GvcIeXGb5S8NvIxerVdiFmHkJZ0=
+  security:
+    users:
+      - { username: emp1001, password: emp-pass, role: EMPLOYEE }
+      - { username: emp1002, password: emp-pass, role: EMPLOYEE }
+      - { username: sec-reviewer1, password: sec-pass, role: SECURITY }
+      - { username: sec-reviewer2, password: sec-pass, role: SECURITY }
   recovery:
     fixed-delay-ms: 3600000
   expiry:

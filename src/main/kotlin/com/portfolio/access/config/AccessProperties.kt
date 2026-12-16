@@ -9,7 +9,9 @@ data class AccessProperties(
     val upload: Upload,
     val retention: Retention,
     val recovery: Recovery,
-    val security: SecurityProps,
+    /** 배치가 한 트랜잭션에서 처리하는 건수 */
+    val batchSize: Int = 100,
+    val security: SecurityProps = SecurityProps(emptyList()),
 ) {
     /** 증빙 파일 저장 위치와 AES-256 키(Base64). 운영에서는 KMS/Secret Manager 에서 주입한다. */
     data class Storage(val dir: String, val encryptionKey: String)

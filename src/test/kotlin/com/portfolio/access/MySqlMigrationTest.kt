@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.test.context.ActiveProfiles
 import org.springframework.data.repository.findByIdOrNull
 import org.testcontainers.containers.MySQLContainer
 import org.testcontainers.junit.jupiter.Container
@@ -23,6 +24,7 @@ import kotlin.test.assertFailsWith
  * Docker 가 없는 환경에서는 건너뛰고, CI(GitHub Actions)에서는 항상 실행된다.
  */
 @SpringBootTest
+@ActiveProfiles("local") // 데모 키와 계정만 쓰고, DB 접속 정보는 컨테이너(@ServiceConnection)가 덮어쓴다
 @Testcontainers(disabledWithoutDocker = true)
 class MySqlMigrationTest {
 

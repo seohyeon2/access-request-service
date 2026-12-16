@@ -47,8 +47,8 @@ management:
 access:
   storage:
     dir: ${ACCESS_STORAGE_DIR:./data/attachments}
-    # 데모용 키. 운영에서는 반드시 환경변수/시크릿 매니저로 주입한다.
-    encryption-key: ${ACCESS_ENCRYPTION_KEY:iecd5Dq31W45JtZ/GvcIeXGb5S8NvIxerVdiFmHkJZ0=}
+    # 기본값을 두지 않는다. 키가 주입되지 않으면 서버가 시작되지 않게 해서, 공개된 데모 키로 운영되는 일을 막는다.
+    encryption-key: ${ACCESS_ENCRYPTION_KEY}
   upload:
     max-bytes: 5242880   # 5MB
   retention:
@@ -56,13 +56,7 @@ access:
     cron: "0 0 3 * * *"
   expiry:
     cron: "0 */10 * * * *"   # 10분마다 만료된 권한 회수
+  batch-size: 100
   recovery:
     stuck-after: 5m
     fixed-delay-ms: 60000
-  security:
-    # 데모 계정. 운영에서는 사내 SSO 로 교체
-    users:
-      - { username: emp1001, password: emp-pass, role: EMPLOYEE }
-      - { username: emp1002, password: emp-pass, role: EMPLOYEE }
-      - { username: sec-reviewer1, password: sec-pass, role: SECURITY }
-      - { username: sec-reviewer2, password: sec-pass, role: SECURITY }

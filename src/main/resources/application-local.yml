@@ -1,0 +1,12 @@
+# 로컬 실행 전용 프로필: SPRING_PROFILES_ACTIVE=local ./gradlew bootRun
+# 여기 있는 키와 계정은 공개된 데모 값이다. 운영에서는 이 프로필을 쓰지 않는다.
+access:
+  storage:
+    encryption-key: iecd5Dq31W45JtZ/GvcIeXGb5S8NvIxerVdiFmHkJZ0=
+  security:
+    # 데모 계정. 운영에서는 사내 SSO 로 교체
+    users:
+      - { username: emp1001, password: emp-pass, role: EMPLOYEE }
+      - { username: emp1002, password: emp-pass, role: EMPLOYEE }
+      - { username: sec-reviewer1, password: sec-pass, role: SECURITY }
+      - { username: sec-reviewer2, password: sec-pass, role: SECURITY }
