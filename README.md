@@ -39,6 +39,9 @@ DRAFT ─submit─▶ SUBMITTED ─▶ CHECKING ─┬─ 모두 PASS ───�
 - **보류 사유 안내**: 신청자 조회 API의 `holdReasons` 에 최근 검사에서 걸린 이유를 고쳐야 할 것부터 담음.
 - **개인정보, 보안**: 증빙 파일은 AES-256-GCM 암호화 저장, 내용 검사(PDF 시그니처, 이미지 디코드), 열람도 감사 로그, `Cache-Control: no-store`, 보존기간 뒤 원본 삭제(410).
 - **권한 자동 회수**: 만료 배치가 기간이 끝난 권한을 EXPIRED 로 바꿈.
+- **추적 가능한 오류**: 모든 응답에 `X-Request-Id`, 오류 본문에 `requestId`. 비동기 검사 스레드까지 같은 ID 로 로그가 이어진다. `/actuator/health` 로 상태 점검.
+- **승인 직전 직무 분리 재확인**: 검토 대기 중인 두 신청이 서로 충돌하면 나중 승인을 이유와 함께 409 로 막는다(ADR-0005).
+- **실제 MySQL 확인**: H2 로 빠르게 테스트하고, 스키마와 유니크 제약은 Testcontainers MySQL 8 로 한 번 더 확인한다(Docker 없으면 건너뜀, CI 에서는 실행).
 - **저장 시 SQL 1회**: 직접 만든 UUID id 때문에 merge(SELECT+INSERT)가 되지 않도록 `version: Long? = null`. 쿼리 수 테스트로 회귀 방지.
 
 ## 실행

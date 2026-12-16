@@ -10,7 +10,7 @@
 ## 명령
 | 목적 | 명령 |
 |---|---|
-| 전체 테스트 (DB 불필요, H2) | `./gradlew test` |
+| 전체 테스트 (H2, Docker 가 있으면 MySQL 컨테이너 테스트 포함) | `./gradlew test` |
 | 특정 테스트 | `./gradlew test --tests "com.portfolio.access.UnitTests"` |
 | 컴파일만 | `./gradlew compileKotlin compileTestKotlin` |
 | 로컬 실행 | `docker compose up -d && ./gradlew bootRun` |
@@ -25,6 +25,7 @@
 - 새 정책은 `PolicyCheck` 구현 + `PolicyRegistry` 등록으로 추가한다. 흐름(`CheckRunner`) 코드는 바꾸지 않는다.
 - 검사 결과 `detail` 은 신청자에게 그대로 보이는 문장이다. **신청자가 바로 고칠 수 있게** 기준값과 현재값을 함께 쓴다.
 - 오류 응답은 `GlobalExceptionHandler` 의 ProblemDetail 로 통일한다. 실제 원인과 다른 상태 코드(예: 크기 초과를 403으로)를 돌려주지 않는다.
+- 로그에는 개인정보와 비밀값을 남기지 않는다. 요청 추적은 MDC 의 `requestId` 로 한다.
 - 상태를 바꾸는 작업은 같은 트랜잭션 안에서 `AuditService.record` 로 감사 로그를 남긴다.
 - id(UUID)를 직접 만드는 엔티티에 `@Version` 을 둘 때는 `Long? = null` 로 둔다(merge 로 SELECT 가 추가되는 문제, ADR-0004).
 
