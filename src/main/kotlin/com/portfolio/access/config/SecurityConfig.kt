@@ -34,9 +34,12 @@ class SecurityConfig {
                 it.requestMatchers("/error").permitAll()
                     // 로드밸런서와 모니터링이 인증 없이 확인하는 상태 점검. 상세 정보는 노출하지 않는다.
                     .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                    // 지표 등 나머지 운영 정보는 보안 담당자만 (운영 전용 역할이 생기면 그쪽으로 옮긴다)
+                    .requestMatchers("/actuator/**").hasRole("SECURITY")
                     .requestMatchers("/api/v1/review/**").hasRole("SECURITY")
                     .requestMatchers("/api/v1/access-requests/**").hasRole("EMPLOYEE")
-                    .anyRequest().authenticated()
+                    // 규칙에 없는 경로는 막는다. 새 API 를 추가할 때 접근 규칙을 빠뜨리면 열리는 대신 막히게 하기 위해서다.
+                    .anyRequest().denyAll()
             }
             .httpBasic(Customizer.withDefaults())
         return http.build()
