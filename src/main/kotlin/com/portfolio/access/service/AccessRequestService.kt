@@ -178,11 +178,30 @@ class AccessRequestService(
 
     private fun looksLike(contentType: String, bytes: ByteArray): Boolean = when (contentType) {
         "application/pdf" -> bytes.size >= 5 && String(bytes, 0, 5, Charsets.US_ASCII) == "%PDF-"
-        else -> runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull() != null
+        else -> imageSize(bytes)?.let { (w, h) ->
+            // 압축 폭탄 방지: 파일은 작아도 가로세로를 아주 크게 적어 두면, 전체를 풀 때 메모리가 바닥난다.
+            // 헤더만 읽어 크기를 확인하고 픽셀을 풀지 않는다.
+            if (w.toLong() * h > MAX_IMAGE_PIXELS) throw BadRequestException("이미지 해상도가 너무 큽니다(${w}x$h). 4,000만 화소 이하로 올려 주세요.")
+            true
+        } ?: false
     }
+
+    /** 이미지 헤더만 읽어 (가로, 세로)를 돌려준다. 이미지가 아니면 null */
+    private fun imageSize(bytes: ByteArray): Pair<Int, Int>? = runCatching {
+        ImageIO.createImageInputStream(ByteArrayInputStream(bytes)).use { input ->
+            val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
+            try {
+                reader.input = input
+                reader.getWidth(0) to reader.getHeight(0)
+            } finally {
+                reader.dispose()
+            }
+        }
+    }.getOrNull()
 
     companion object {
         private val ALLOWED_CONTENT_TYPES = setOf("application/pdf", "image/jpeg", "image/png")
+        private const val MAX_IMAGE_PIXELS = 40_000_000L
         const val ERROR_NOTICE = "자동 검사 일부를 완료하지 못해 보안 담당자가 직접 확인합니다."
     }
 }
