@@ -12,7 +12,6 @@ import com.portfolio.access.domain.CheckRecordRepository
 import com.portfolio.access.domain.CheckResult
 import com.portfolio.access.domain.CheckType
 import com.portfolio.access.domain.RequestStatus
-import com.portfolio.access.domain.RiskLevel
 import org.slf4j.LoggerFactory
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.orm.ObjectOptimisticLockingFailureException
@@ -117,8 +116,7 @@ class CheckRunner(
             )
         }
         outcomes[CheckType.RISK_ASSESSMENT]?.score?.let {
-            request.riskScore = it.toInt()
-            request.riskLevel = RiskLevel.of(it.toInt())
+            request.recordRisk(it.toInt())
         }
 
         val summary = outcomes.entries.joinToString { "${it.key}=${it.value.result}" }

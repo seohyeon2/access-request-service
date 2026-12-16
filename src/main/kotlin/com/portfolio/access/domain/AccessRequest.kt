@@ -60,8 +60,10 @@ class AccessRequest(
 
     @Enumerated(EnumType.STRING)
     var riskLevel: RiskLevel? = null
+        protected set
 
     var riskScore: Int? = null
+        protected set
 
     /** 제출(재제출 포함) 횟수. 검사 결과는 회차별로 저장된다. */
     @Column(nullable = false)
@@ -129,6 +131,11 @@ class AccessRequest(
         newDays?.let { requestedDays = it }
         newReason?.let { reason = it }
         touch()
+    }
+
+    fun recordRisk(score: Int) {
+        riskScore = score
+        riskLevel = RiskLevel.of(score)
     }
 
     fun expire() {
