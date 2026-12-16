@@ -15,6 +15,8 @@ access:
       - { username: sec-reviewer2, password: sec-pass, role: SECURITY }
   recovery:
     fixed-delay-ms: 3600000
+    # 테스트 중에는 복구 배치가 백그라운드에서 끼어들지 않게 한다(쿼리 수 테스트 등이 흔들리지 않도록).
+    initial-delay-ms: 3600000
   expiry:
     cron: "-"
   retention:

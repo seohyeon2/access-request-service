@@ -115,7 +115,11 @@ class StuckRequestRecoveryJob(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    @Scheduled(fixedDelayString = "\${access.recovery.fixed-delay-ms}")
+    @Scheduled(
+        fixedDelayString = "\${access.recovery.fixed-delay-ms}",
+        // 서버가 막 뜬 순간에는 돌지 않는다(시작 직후 검사 이벤트가 정상 처리될 시간을 준다).
+        initialDelayString = "\${access.recovery.initial-delay-ms:60000}",
+    )
     @SchedulerLock(name = "stuckRequestRecovery", lockAtMostFor = "PT5M")
     fun recover() {
         val threshold = Instant.now(clock).minus(props.recovery.stuckAfter)
