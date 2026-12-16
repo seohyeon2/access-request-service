@@ -1,6 +1,9 @@
 package com.portfolio.access.service
 
+import com.portfolio.access.check.CheckContext
+import com.portfolio.access.check.SegregationOfDutiesCheck
 import com.portfolio.access.domain.AccessRequest
+import com.portfolio.access.domain.CheckResult
 import com.portfolio.access.domain.AccessRequestRepository
 import com.portfolio.access.domain.AttachmentRepository
 import com.portfolio.access.domain.AuditLogRepository
@@ -21,6 +24,7 @@ import org.springframework.data.domain.Sort
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
 
 class FileContent(val bytes: ByteArray, val contentType: String)
 
@@ -78,10 +82,23 @@ class ReviewService(
         if (body.decision != Decision.APPROVE && body.reason.isNullOrBlank()) {
             throw BadRequestException("반려나 재제출 요청에는 사유가 필요합니다.")
         }
+        if (body.decision == Decision.APPROVE) recheckSegregationOfDuties(request)
         val from = request.status
         request.decide(body.decision.target, reviewer, body.reason?.trim())
         audit.record(requestId, reviewer, "DECISION_${body.decision}", from, request.status, body.reason)
         return request
+    }
+
+    /**
+     * 직무 분리는 승인 직전에 한 번 더 확인한다.
+     * 송금 실행, 송금 승인 신청이 둘 다 검토 대기 중일 때는 제출 시점 검사가 둘 다 통과하므로, 하나를 승인한 뒤 다른 하나를 승인하면 충돌이 생긴다.
+     */
+    private fun recheckSegregationOfDuties(request: AccessRequest) {
+        val now = Instant.now()
+        val activeGrants = requests.findByRequesterIdAndStatus(request.requesterId, RequestStatus.APPROVED)
+            .filter { it.id != request.id && (it.expiresAt == null || it.expiresAt!!.isAfter(now)) }
+        val outcome = SegregationOfDutiesCheck().run(CheckContext(request, null, activeGrants))
+        if (outcome.result == CheckResult.FAIL) throw ConflictException("승인할 수 없습니다. ${outcome.detail}")
     }
 
     private fun load(requestId: String): AccessRequest =
