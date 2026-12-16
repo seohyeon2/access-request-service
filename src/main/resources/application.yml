@@ -28,6 +28,22 @@ spring:
         queue-capacity: 200
       thread-name-prefix: access-check-
 
+logging:
+  pattern:
+    # 모든 로그 줄에 요청 ID 를 붙여, 문의 하나를 로그에서 끝까지 따라갈 수 있게 한다.
+    level: "%5p [%X{requestId:-}]"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
 access:
   storage:
     dir: ${ACCESS_STORAGE_DIR:./data/attachments}

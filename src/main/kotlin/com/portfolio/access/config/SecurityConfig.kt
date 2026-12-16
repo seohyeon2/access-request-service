@@ -32,6 +32,8 @@ class SecurityConfig {
             .authorizeHttpRequests {
                 // 오류 응답 경로는 인증 없이 열어 둔다. 막아 두면 원래 오류(413, 500 등)가 401/403 으로 바뀌어 원인이 가려진다.
                 it.requestMatchers("/error").permitAll()
+                    // 로드밸런서와 모니터링이 인증 없이 확인하는 상태 점검. 상세 정보는 노출하지 않는다.
+                    .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                     .requestMatchers("/api/v1/review/**").hasRole("SECURITY")
                     .requestMatchers("/api/v1/access-requests/**").hasRole("EMPLOYEE")
                     .anyRequest().authenticated()
