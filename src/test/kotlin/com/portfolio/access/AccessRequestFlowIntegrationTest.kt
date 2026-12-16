@@ -188,6 +188,22 @@ class AccessRequestFlowIntegrationTest {
         assertEquals(RequestStatus.PENDING_REVIEW, requests.findByIdOrNull(approve)!!.status)
     }
 
+    @Test
+    fun `중복 신청 - 같은 권한으로 진행 중인 신청이 있으면 새 신청은 409, 끝난 뒤에는 다시 신청할 수 있다`() {
+        val first = create(emp, body("LOG_VIEWER", "READ", 7))
+        val res = json(createRaw(emp, body("LOG_VIEWER", "READ", 14), UUID.randomUUID().toString()).andExpect(status().isConflict))
+        assertTrue(res["detail"].asText().contains(first), res.toString())
+
+        submit(emp, first)
+        assertEquals(RequestStatus.APPROVED, awaitChecked(first))
+        create(emp, body("LOG_VIEWER", "READ", 14)) // 승인으로 끝났으므로 새 신청(연장 등)은 받는다
+    }
+
+    @Test
+    fun `배치 잠금 - ShedLock 잠금 테이블이 마이그레이션으로 만들어진다`() {
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM shedlock WHERE name = 'accessExpiry'", Int::class.java))
+    }
+
     // ---------------- 운영 ----------------
 
     @Test
