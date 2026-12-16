@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# 같은 브랜치에 새 커밋이 올라오면 이전 실행은 취소한다(결과가 의미 없어진 실행에 시간을 쓰지 않도록).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -19,11 +24,32 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Test
+      - name: Test (H2 + Testcontainers MySQL 8)
         run: ./gradlew test
+      - name: Test summary
+        if: always()
+        continue-on-error: true
+        run: |
+          # 테스트 결과(XML)를 모아 실행 화면 요약에 표로 남긴다. MySQL 컨테이너 테스트가 실제로 돌았는지도 여기서 보인다.
+          {
+            echo "## 테스트 결과"
+            echo "| 테스트 클래스 | 실행 | 실패 | 오류 | 건너뜀 |"
+            echo "|---|---|---|---|---|"
+            for f in build/test-results/test/*.xml; do
+              name=$(grep -o 'testsuite name="[^"]*"' "$f" | head -1 | sed 's/.*\.\([^."]*\)"/\1/')
+              tests=$(grep -o 'tests="[0-9]*"' "$f" | head -1 | grep -o '[0-9]*')
+              failures=$(grep -o 'failures="[0-9]*"' "$f" | head -1 | grep -o '[0-9]*')
+              errors=$(grep -o 'errors="[0-9]*"' "$f" | head -1 | grep -o '[0-9]*')
+              skipped=$(grep -o 'skipped="[0-9]*"' "$f" | head -1 | grep -o '[0-9]*')
+              echo "| $name | $tests | $failures | $errors | $skipped |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload test report
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-report
-          path: build/reports/tests/test
+          path: |
+            build/reports/tests/test
+            build/test-results/test
+          retention-days: 14
