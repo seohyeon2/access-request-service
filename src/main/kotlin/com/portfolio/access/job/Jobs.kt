@@ -9,11 +9,13 @@ import com.portfolio.access.service.CheckRunner
 import com.portfolio.access.storage.DocumentStorage
 import com.portfolio.access.support.afterCommit
 import org.slf4j.LoggerFactory
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
 import org.springframework.data.domain.PageRequest
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 
@@ -37,14 +39,16 @@ class AccessExpiryJob(
     private val requests: AccessRequestRepository,
     private val audit: AuditService,
     private val props: AccessProperties,
+    private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val tx = TransactionTemplate(transactionManager)
 
     @Scheduled(cron = "\${access.expiry.cron}")
+    @SchedulerLock(name = "accessExpiry", lockAtMostFor = "PT9M")
     fun expireNow() {
-        expireBefore(Instant.now())
+        expireBefore(Instant.now(clock))
     }
 
     fun expireBefore(now: Instant): Int {
@@ -72,14 +76,16 @@ class AttachmentRetentionJob(
     private val storage: DocumentStorage,
     private val audit: AuditService,
     private val props: AccessProperties,
+    private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val tx = TransactionTemplate(transactionManager)
 
     @Scheduled(cron = "\${access.retention.cron}")
+    @SchedulerLock(name = "attachmentRetention", lockAtMostFor = "PT30M")
     fun purgeExpired() {
-        purgeClosedBefore(Instant.now().minus(Duration.ofDays(props.retention.days)))
+        purgeClosedBefore(Instant.now(clock).minus(Duration.ofDays(props.retention.days)))
     }
 
     fun purgeClosedBefore(cutoff: Instant): Int {
@@ -105,12 +111,14 @@ class StuckRequestRecoveryJob(
     private val requests: AccessRequestRepository,
     private val runner: CheckRunner,
     private val props: AccessProperties,
+    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     @Scheduled(fixedDelayString = "\${access.recovery.fixed-delay-ms}")
+    @SchedulerLock(name = "stuckRequestRecovery", lockAtMostFor = "PT5M")
     fun recover() {
-        val threshold = Instant.now().minus(props.recovery.stuckAfter)
+        val threshold = Instant.now(clock).minus(props.recovery.stuckAfter)
         requests.findByStatusInAndUpdatedAtBefore(
             listOf(RequestStatus.SUBMITTED, RequestStatus.CHECKING), threshold, PageRequest.of(0, props.batchSize),
         ).forEach {
