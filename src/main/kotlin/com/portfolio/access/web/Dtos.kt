@@ -11,6 +11,7 @@ import com.portfolio.access.domain.PermissionLevel
 import com.portfolio.access.domain.RequestStatus
 import com.portfolio.access.domain.RiskLevel
 import com.portfolio.access.domain.TargetSystem
+import com.fasterxml.jackson.annotation.JsonInclude
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
@@ -53,8 +54,12 @@ data class RequestStatusResponse(
     val permissionLevel: PermissionLevel,
     val requestedDays: Int,
     val status: RequestStatus,
-    /** 보류되거나 재제출을 요청받았을 때, 신청자가 바로 고칠 수 있도록 걸린 이유를 담는다. */
-    val holdReasons: List<String>,
+    /**
+     * 보류되거나 재제출을 요청받았을 때, 신청자가 바로 고칠 수 있도록 걸린 이유를 담는다.
+     * 단건 조회에서만 채운다(목록에서 건마다 검사 결과를 읽지 않도록). 채우지 않은 응답에서는 필드를 빼서 "이유 없음"과 구분한다.
+     */
+    @field:JsonInclude(JsonInclude.Include.NON_NULL)
+    val holdReasons: List<String>?,
     /** 재제출 요청 시 담당자가 남긴 사유 */
     val reviewerComment: String?,
     val expiresAt: Instant?,
@@ -62,7 +67,7 @@ data class RequestStatusResponse(
     val submittedAt: Instant?,
 ) {
     companion object {
-        fun from(r: AccessRequest, holdReasons: List<String>) = RequestStatusResponse(
+        fun from(r: AccessRequest, holdReasons: List<String>? = null) = RequestStatusResponse(
             requestId = r.id,
             targetSystem = r.targetSystem,
             permissionLevel = r.permissionLevel,

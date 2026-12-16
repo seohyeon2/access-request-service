@@ -40,7 +40,7 @@ class AccessRequestController(private val service: AccessRequestService) {
         }
         val result = service.create(principal.name, idempotencyKey, body)
         val status = if (result.created) HttpStatus.CREATED else HttpStatus.OK
-        return ResponseEntity.status(status).body(RequestStatusResponse.from(result.request, emptyList()))
+        return ResponseEntity.status(status).body(RequestStatusResponse.from(result.request))
     }
 
     @PatchMapping("/{requestId}")
@@ -48,7 +48,7 @@ class AccessRequestController(private val service: AccessRequestService) {
         principal: Principal,
         @PathVariable requestId: String,
         @Valid @RequestBody body: ReviseAccessRequest,
-    ): RequestStatusResponse = RequestStatusResponse.from(service.revise(principal.name, requestId, body), emptyList())
+    ): RequestStatusResponse = RequestStatusResponse.from(service.revise(principal.name, requestId, body))
 
     @PostMapping("/{requestId}/attachments", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     @ResponseStatus(HttpStatus.CREATED)
@@ -62,7 +62,7 @@ class AccessRequestController(private val service: AccessRequestService) {
     @PostMapping("/{requestId}/submit")
     @ResponseStatus(HttpStatus.ACCEPTED)
     fun submit(principal: Principal, @PathVariable requestId: String): RequestStatusResponse =
-        RequestStatusResponse.from(service.submit(principal.name, requestId), emptyList())
+        RequestStatusResponse.from(service.submit(principal.name, requestId))
 
     @GetMapping("/{requestId}")
     fun get(principal: Principal, @PathVariable requestId: String): RequestStatusResponse {
@@ -72,7 +72,7 @@ class AccessRequestController(private val service: AccessRequestService) {
 
     @GetMapping
     fun listMine(principal: Principal): List<RequestStatusResponse> =
-        service.listMine(principal.name).map { RequestStatusResponse.from(it, emptyList()) }
+        service.listMine(principal.name).map { RequestStatusResponse.from(it) }
 }
 
 /** 보안 담당자용 검토 API */
