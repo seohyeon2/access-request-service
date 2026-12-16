@@ -1,9 +1,7 @@
 version: 2
 updates:
-  - package-ecosystem: gradle
-    directory: /
-    schedule:
-      interval: weekly
+  # Gradle 의존성은 Spring Boot BOM 으로 버전을 함께 관리하므로, Boot 버전을 올릴 때 한 번에 갱신한다.
+  # GitHub Actions 버전만 Dependabot 으로 자동 갱신한다.
   - package-ecosystem: github-actions
     directory: /
     schedule:
