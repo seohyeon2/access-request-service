@@ -8,3 +8,4 @@ out/
 .env
 .env.*
 .claude/settings.local.json
+.kotlin/
