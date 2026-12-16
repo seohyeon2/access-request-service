@@ -7,6 +7,7 @@ import com.portfolio.access.domain.RequestStatus
 import com.portfolio.access.service.AuditService
 import com.portfolio.access.service.CheckRunner
 import com.portfolio.access.storage.DocumentStorage
+import com.portfolio.access.support.afterCommit
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -40,7 +41,11 @@ class AccessExpiryJob(
     }
 }
 
-/** 개인정보 최소 보관: 결정이 끝난 신청의 증빙 원본을 보존기간 뒤 지운다. 해시와 감사 로그는 남긴다. */
+/**
+ * 개인정보 최소 보관: 권한이 끝난 신청(반려, 만료)의 증빙 원본을 보존기간 뒤 지운다. 해시와 감사 로그는 남긴다.
+ * 승인되어 아직 사용 중인 권한의 증빙은 지우지 않는다. 사용 중인 권한의 근거를 감사 때 확인할 수 있어야 하기 때문이다.
+ * 기준 시각은 권한이 끝난 시각(반려 결정, 만료 처리 = updatedAt)이다.
+ */
 @Component
 class AttachmentRetentionJob(
     private val requests: AccessRequestRepository,
@@ -54,16 +59,17 @@ class AttachmentRetentionJob(
     @Scheduled(cron = "\${access.retention.cron}")
     @Transactional
     fun purgeExpired() {
-        purgeDecidedBefore(Instant.now().minus(Duration.ofDays(props.retention.days)))
+        purgeClosedBefore(Instant.now().minus(Duration.ofDays(props.retention.days)))
     }
 
     @Transactional
-    fun purgeDecidedBefore(cutoff: Instant): Int {
+    fun purgeClosedBefore(cutoff: Instant): Int {
         var purged = 0
-        val closed = listOf(RequestStatus.APPROVED, RequestStatus.REJECTED, RequestStatus.EXPIRED)
-        requests.findByStatusInAndDecidedAtBefore(closed, cutoff).forEach { request ->
+        val closed = listOf(RequestStatus.REJECTED, RequestStatus.EXPIRED)
+        requests.findByStatusInAndUpdatedAtBefore(closed, cutoff).forEach { request ->
             attachments.findByRequestIdAndPurgedAtIsNull(request.id).forEach { file ->
-                file.storageKey?.let(storage::delete)
+                // 파일은 커밋된 뒤에 지운다. 먼저 지우고 DB 가 롤백되면 "있다고 기록된 파일"이 사라져 열람이 500 이 된다.
+                file.storageKey?.let { key -> afterCommit { storage.delete(key) } }
                 file.purge()
                 audit.record(request.id, AuditService.SYSTEM, "ATTACHMENT_PURGED", detail = "attachment=${file.id}")
                 purged++
