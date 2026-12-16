@@ -18,6 +18,10 @@ repositories {
     mavenCentral()
 }
 
+// Spring Boot 3.4 기본 Testcontainers(1.20.x)는 Docker Engine 29(최소 API 1.44)에 붙지 못해 테스트를 건너뛴다.
+// Docker 29 를 지원하는 1.21.4 로 올린다.
+extra["testcontainers.version"] = "1.21.4"
+
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
