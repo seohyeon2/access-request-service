@@ -10,3 +10,4 @@
 | [0004](0004-nullable-version-for-assigned-ids.md) | 직접 만든 id 를 쓰는 엔티티의 version 은 null 로 시작한다 | 채택 |
 | [0005](0005-recheck-segregation-on-approval.md) | 직무 분리는 승인 직전에 한 번 더 확인한다 | 채택 |
 | [0006](0006-mysql-container-test.md) | 테스트는 H2 로 빠르게, 스키마와 제약은 실제 MySQL 로 확인한다 | 채택 |
+| [0007](0007-secure-defaults-and-chunked-batches.md) | 안전한 기본값과 묶음 단위 배치 | 채택 |

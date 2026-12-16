@@ -33,5 +33,8 @@ FROM audit_log WHERE request_id = ? ORDER BY created_at;
 - 반려되거나 권한이 만료된 지 30일(`access.retention.days`)이 지나 원본이 삭제되었다. 메타데이터, 해시, 감사 로그는 남아 있다.
 - 승인되어 사용 중인 권한의 증빙은 지우지 않는다.
 
-## 6. 암호화 키 교체
+## 6. 서버가 시작되지 않음: `ACCESS_ENCRYPTION_KEY`
+- 암호화 키는 기본값이 없다. 환경변수나 시크릿 매니저로 32바이트(Base64) 키를 주입한다. 로컬에서는 `SPRING_PROFILES_ACTIVE=local`.
+
+## 7. 암호화 키 교체
 - 현재는 키 하나로 암호화한다. 교체 시에는 새 키로 다시 암호화하는 배치가 필요하며, 이 작업은 다음 과제로 남겨 두었다.

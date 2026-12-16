@@ -13,7 +13,7 @@
 | 전체 테스트 (H2, Docker 가 있으면 MySQL 컨테이너 테스트 포함) | `./gradlew test` |
 | 특정 테스트 | `./gradlew test --tests "com.portfolio.access.UnitTests"` |
 | 컴파일만 | `./gradlew compileKotlin compileTestKotlin` |
-| 로컬 실행 | `docker compose up -d && ./gradlew bootRun` |
+| 로컬 실행 | `docker compose up -d && SPRING_PROFILES_ACTIVE=local ./gradlew bootRun` |
 
 ## 완료의 기준
 - **`./gradlew test` 가 통과하기 전에는 작업이 끝났다고 말하지 않는다.** 실행하지 못했다면 "확인하지 못함"이라고 적는다.
@@ -31,7 +31,9 @@
 
 ## 하지 말 것
 - 이미 적용된 Flyway 마이그레이션(`V1__init.sql` 등)을 수정하지 않는다. 새 버전 파일을 추가한다.
-- 비밀값(암호화 키, 비밀번호)을 코드나 커밋에 넣지 않는다. `application.yml` 의 키는 데모용이며 운영은 환경변수로 주입한다.
+- 비밀값(암호화 키, 비밀번호)을 코드나 커밋에 넣지 않는다. 기본 설정(`application.yml`)에는 기본값도 두지 않는다. 데모 값은 `application-local.yml` 에만 둔다.
+- 새 API 경로를 추가하면 `SecurityConfig` 에 접근 규칙도 추가한다(규칙이 없으면 `denyAll` 로 막힌다).
+- 배치는 `runInChunks` 로 묶음 단위 트랜잭션을 쓴다. 전체를 한 트랜잭션으로 읽어 처리하지 않는다.
 - `data/` (암호화된 증빙 원본)와 `.env*` 를 읽거나 커밋하지 않는다.
 - 테스트를 통과시키려고 검증을 약하게 만들거나 테스트를 지우지 않는다. 필요하면 이유를 PR 에 적고 사람의 확인을 받는다.
 

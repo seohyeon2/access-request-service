@@ -42,13 +42,17 @@ DRAFT ─submit─▶ SUBMITTED ─▶ CHECKING ─┬─ 모두 PASS ───�
 - **추적 가능한 오류**: 모든 응답에 `X-Request-Id`, 오류 본문에 `requestId`. 비동기 검사 스레드까지 같은 ID 로 로그가 이어진다. `/actuator/health` 로 상태 점검.
 - **승인 직전 직무 분리 재확인**: 검토 대기 중인 두 신청이 서로 충돌하면 나중 승인을 이유와 함께 409 로 막는다(ADR-0005).
 - **실제 MySQL 확인**: H2 로 빠르게 테스트하고, 스키마와 유니크 제약은 Testcontainers MySQL 8 로 한 번 더 확인한다(Docker 없으면 건너뜀, CI 에서는 실행).
+- **비밀값 기본값 없음**: 암호화 키는 기본 설정에 두지 않아, 주입되지 않으면 서버가 시작되지 않는다. 데모 키와 계정은 `local` 프로필에만.
+- **기본 차단**: 접근 규칙에 없는 경로는 `denyAll`. 지표(`/actuator/**`)는 보안 담당자만, `health` 만 공개.
+- **배치는 묶음 단위**: 만료, 보존, 복구 배치는 100건씩 별도 트랜잭션으로 처리해 한 건의 실패가 전체를 되돌리지 않게 함. 조회용 인덱스는 `V2` 마이그레이션.
+- **이미지 압축 폭탄 방지**: 헤더만 읽어 해상도(4,000만 화소)를 확인하고 픽셀은 풀지 않는다.
 - **저장 시 SQL 1회**: 직접 만든 UUID id 때문에 merge(SELECT+INSERT)가 되지 않도록 `version: Long? = null`. 쿼리 수 테스트로 회귀 방지.
 
 ## 실행
 
 ```bash
-docker compose up -d          # MySQL
-./gradlew bootRun
+docker compose up -d                              # MySQL
+SPRING_PROFILES_ACTIVE=local ./gradlew bootRun     # 데모 키와 계정은 local 프로필에만 있음
 ./gradlew test                # H2 로 실행, DB 불필요
 ```
 
