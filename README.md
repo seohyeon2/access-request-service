@@ -7,7 +7,8 @@
 나머지는 **보안 담당자가 검토**하는 백엔드입니다. 승인된 권한은 기간이 끝나면 자동으로 회수됩니다.
 
 - Kotlin 2.1, Spring Boot 3.4 (Web, Data JPA, Security, Validation), MySQL 8, Flyway
-- 테스트: JUnit5 + MockMvc, H2(MySQL 모드)
+- 테스트: JUnit5 + MockMvc, H2(MySQL 모드), Testcontainers MySQL 8 (CI 에서 실행)
+- 실행 환경: JDK 17 이상, Docker (로컬 MySQL)
 
 ## 흐름
 
@@ -89,7 +90,7 @@ sleep 1; curl -s -u emp1001:emp-pass localhost:8080/api/v1/access-requests/$ID |
 | [.claude/settings.json](.claude/settings.json) | AI 도구 권한(비밀값, 증빙 폴더 읽기 금지)과 수정 후 자동 컴파일 훅 |
 | [docs/adr/](docs/adr/README.md) | 설계 결정 기록 |
 | [docs/runbook.md](docs/runbook.md) | 문의, 장애 대응 순서 |
-| [.github/](.github) | CI(PR마다 테스트), PR, 이슈 템플릿, Dependabot |
+| [.github/](.github) | CI(push, PR마다 테스트), PR, 이슈 템플릿, Dependabot(GitHub Actions 버전) |
 
 ## AI 활용
 
