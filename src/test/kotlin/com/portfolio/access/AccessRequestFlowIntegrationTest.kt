@@ -119,25 +119,37 @@ class AccessRequestFlowIntegrationTest {
     }
 
     @Test
-    fun `동시 결정 - 두 담당자가 같은 버전으로 결정하면 늦은 쪽은 409`() {
+    fun `동시 결정 - 두 담당자가 같은 버전으로 결정하면 늦은 쪽은 409, 반려된 증빙은 보존기간 뒤 삭제`() {
         val id = create(emp, body("CUSTOMER_DB", "READ", 30))
         upload(emp, id, pdf())
         submit(emp, id)
         assertEquals(RequestStatus.PENDING_REVIEW, awaitChecked(id))
 
         val version = reviewDetail(id)["version"].asLong()
-        decide(security, id, "APPROVE", null, version).andExpect(status().isOk)
-        decide(security2, id, "REJECT", "중복 처리", version).andExpect(status().isConflict)
-        assertEquals(RequestStatus.APPROVED, requests.findByIdOrNull(id)!!.status)
+        decide(security, id, "REJECT", "업무 근거가 부족합니다.", version).andExpect(status().isOk)
+        decide(security2, id, "APPROVE", null, version).andExpect(status().isConflict)
+        assertEquals(RequestStatus.REJECTED, requests.findByIdOrNull(id)!!.status)
 
         // 보존기간이 지나면 증빙 원본은 지워지고 410 을 돌려준다(메타데이터와 감사 로그는 남음)
         mvc.perform(get("/api/v1/review/access-requests/$id/attachment").with(security))
             .andExpect(status().isOk)
             .andExpect(header().string("Cache-Control", "no-store"))
-        assertTrue(retentionJob.purgeDecidedBefore(Instant.now().plusSeconds(60)) >= 1)
+        assertTrue(retentionJob.purgeClosedBefore(Instant.now().plusSeconds(60)) >= 1)
         mvc.perform(get("/api/v1/review/access-requests/$id/attachment").with(security)).andExpect(status().isGone)
         val actions = reviewDetail(id)["auditLogs"].map { it["action"].asText() }
-        assertTrue(actions.containsAll(listOf("ATTACHMENT_VIEWED", "DECISION_APPROVE", "ATTACHMENT_PURGED")), actions.toString())
+        assertTrue(actions.containsAll(listOf("ATTACHMENT_VIEWED", "DECISION_REJECT", "ATTACHMENT_PURGED")), actions.toString())
+    }
+
+    @Test
+    fun `보존 - 아직 사용 중인 권한의 증빙은 보존기간 배치가 지우지 않는다`() {
+        val id = create(other, body("CUSTOMER_DB", "READ", 30))
+        upload(other, id, pdf())
+        submit(other, id)
+        assertEquals(RequestStatus.PENDING_REVIEW, awaitChecked(id))
+        decide(security, id, "APPROVE", null, reviewDetail(id)["version"].asLong()).andExpect(status().isOk)
+
+        retentionJob.purgeClosedBefore(Instant.now().plusSeconds(60))
+        mvc.perform(get("/api/v1/review/access-requests/$id/attachment").with(security)).andExpect(status().isOk)
     }
 
     @Test
@@ -219,6 +231,12 @@ class AccessRequestFlowIntegrationTest {
         createRaw(emp, body("LOG_VIEWER", "READ", 400), UUID.randomUUID().toString()).andExpect(status().isBadRequest)
         mvc.perform(post("/api/v1/access-requests").with(emp).contentType(MediaType.APPLICATION_JSON).content(body("LOG_VIEWER", "READ", 7)))
             .andExpect(status().isBadRequest) // Idempotency-Key 누락
+    }
+
+    @Test
+    fun `목록 조회의 상태 값이 잘못되면 500 이 아니라 400`() {
+        mvc.perform(get("/api/v1/review/access-requests").param("status", "UNKNOWN").with(security))
+            .andExpect(status().isBadRequest)
     }
 
     // ---------------- 인증과 권한 ----------------
