@@ -17,6 +17,7 @@ import org.springframework.http.ResponseEntity
 import org.springframework.web.context.request.WebRequest
 import org.springframework.http.HttpStatus
 import org.springframework.http.ProblemDetail
+import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.orm.ObjectOptimisticLockingFailureException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
@@ -47,6 +48,13 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
     @ExceptionHandler(ObjectOptimisticLockingFailureException::class)
     fun handleOptimisticLock(e: ObjectOptimisticLockingFailureException): ProblemDetail =
         problem(HttpStatus.CONFLICT, "다른 요청이 먼저 처리되었습니다. 다시 조회 후 시도하세요.")
+
+    /** 행 잠금 대기 시간 초과나 교착(deadlock)으로 DB 가 한쪽을 되돌린 경우. 다시 시도하면 되는 상황이라 500 이 아니라 409 로 알린다. */
+    @ExceptionHandler(PessimisticLockingFailureException::class)
+    fun handlePessimisticLock(e: PessimisticLockingFailureException): ProblemDetail {
+        log.warn("잠금 충돌로 요청을 되돌림: {}", e.javaClass.simpleName)
+        return problem(HttpStatus.CONFLICT, "같은 신청자에 대한 다른 처리가 진행 중입니다. 잠시 후 다시 시도하세요.")
+    }
 
     /** 내부 오류 내용(스택, SQL)은 응답에 싣지 않고 로그로만 남긴다. */
     @ExceptionHandler(Exception::class)
