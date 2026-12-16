@@ -150,6 +150,48 @@ class AccessRequestFlowIntegrationTest {
         assertEquals(RequestStatus.EXPIRED, requests.findByIdOrNull(id)!!.status)
     }
 
+    @Test
+    fun `직무 분리 - 둘 다 검토 대기 중이어도 하나를 승인하면 나머지 승인은 이유와 함께 409`() {
+        // 제출 시점에는 서로 보유 권한이 없어 둘 다 검사를 통과해 검토 대기로 간다
+        val exec = create(emp, body("TRANSFER_EXECUTE", "WRITE", 20))
+        upload(emp, exec, pdf())
+        submit(emp, exec)
+        val approve = create(emp, body("TRANSFER_APPROVE", "WRITE", 20))
+        upload(emp, approve, pdf())
+        submit(emp, approve)
+        assertEquals(RequestStatus.PENDING_REVIEW, awaitChecked(exec))
+        assertEquals(RequestStatus.PENDING_REVIEW, awaitChecked(approve))
+
+        decide(security, exec, "APPROVE", null, reviewDetail(exec)["version"].asLong()).andExpect(status().isOk)
+        val res = json(decide(security, approve, "APPROVE", null, reviewDetail(approve)["version"].asLong()).andExpect(status().isConflict))
+        assertTrue(res["detail"].asText().contains("함께 가질 수 없습니다"), res.toString())
+        assertEquals(RequestStatus.PENDING_REVIEW, requests.findByIdOrNull(approve)!!.status)
+    }
+
+    // ---------------- 운영 ----------------
+
+    @Test
+    fun `요청 ID - 응답 헤더와 오류 본문에 같은 ID 가 실리고, 받은 ID 는 그대로 이어 쓴다`() {
+        val res = mvc.perform(get("/api/v1/access-requests/not-exists").with(emp).header("X-Request-Id", "gw-abc-123"))
+            .andExpect(status().isNotFound)
+            .andExpect(header().string("X-Request-Id", "gw-abc-123"))
+        assertEquals("gw-abc-123", json(res)["requestId"].asText())
+
+        // 형식이 맞지 않는 값(로그 주입 시도)은 버리고 새로 만든다
+        val generated = mvc.perform(get("/api/v1/access-requests").header("X-Request-Id", "bad\nvalue"))
+            .andExpect(status().isUnauthorized)
+            .andReturn().response.getHeader("X-Request-Id")
+        assertTrue(generated != null && generated != "bad\nvalue")
+    }
+
+    @Test
+    fun `상태 점검 - health 는 인증 없이 열리고 상세 정보는 숨긴다`() {
+        val res = json(mvc.perform(get("/actuator/health")).andExpect(status().isOk))
+        assertEquals("UP", res["status"].asText())
+        assertTrue(res["components"] == null)
+        mvc.perform(get("/actuator/metrics")).andExpect(status().isUnauthorized)
+    }
+
     // ---------------- 입력 검증 ----------------
 
     @Test
